@@ -44,10 +44,10 @@ begin
  begin
   update public.portfleet_staff_history set changed_at=changed_at where false;
   raise exception 'HISTORY_UPDATE_ALLOWED';
- exception when object_not_in_prerequisite_state then if sqlerrm<>'AUDIT_APPEND_ONLY' then raise;end if;end;
+ exception when insufficient_privilege then if sqlerrm<>'AUDIT_APPEND_ONLY' then raise;end if;end;
  begin
   delete from public.portfleet_staff_operations where false;
   raise exception 'OPERATIONS_DELETE_ALLOWED';
- exception when object_not_in_prerequisite_state then if sqlerrm<>'AUDIT_APPEND_ONLY' then raise;end if;end;
+ exception when insufficient_privilege then if sqlerrm<>'AUDIT_APPEND_ONLY' then raise;end if;end;
 end $test$;
 select 'PASS' as security_hardening_rehearsal;
