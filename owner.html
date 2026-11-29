@@ -1,4 +1,4 @@
-<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-H26LgA93JM2llDoATW56cQ+TkB/KRkYdez7qiK9PaWs=' 'sha256-G2Yb0lvVvX3lyNXC2iKRiGYMRzB7FEUIED0q77bjrnk=' 'sha256-gRwaK44CVwhts4QASQaHYN9DcGMQUABNuY94GrBdlZA=' 'sha256-8i1zxdu1vuMxX3915Fri8qURGOCuoDp2M2ozLclTDko=' 'sha256-/zFZgTT8a/9GW4bk3RbM3yiir8le/S3FB0jG+K2YyVY='; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://rnihnyckdmuijdmlvkdy.supabase.co; worker-src 'self'; manifest-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"><meta name="referrer" content="no-referrer"><script>(()=>{const u=new URL(location.href),p=new URLSearchParams(u.hash.slice(1));if(p.has('access_token')||p.has('refresh_token')||p.has('error')||p.has('error_code')||p.has('error_description')||u.searchParams.has('code')||u.searchParams.has('error_code')){if(p.get('type')==='recovery'&&p.get('access_token')&&!p.has('error')&&!p.has('error_code')&&!u.searchParams.has('error_code'))window.pfRecoveryToken=p.get('access_token');window.pfAuthReturn=p.has('error')||p.has('error_code')||u.searchParams.has('error_code')?'error':'returned';u.hash='';for(const k of ['code','error','error_code','error_description','access_token','refresh_token','token_type','expires_in'])u.searchParams.delete(k);history.replaceState(null,'',u.pathname+u.search)}})();</script><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#132b46"><title>الإدارة المركزية للمرفأ</title><style>
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-H26LgA93JM2llDoATW56cQ+TkB/KRkYdez7qiK9PaWs=' 'sha256-G2Yb0lvVvX3lyNXC2iKRiGYMRzB7FEUIED0q77bjrnk=' 'sha256-gRwaK44CVwhts4QASQaHYN9DcGMQUABNuY94GrBdlZA=' 'sha256-/RKHzkxtmmXzHaFR/pKabHz2vSSFvVYiPbTaH/U0Qks=' 'sha256-/zFZgTT8a/9GW4bk3RbM3yiir8le/S3FB0jG+K2YyVY='; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://rnihnyckdmuijdmlvkdy.supabase.co; worker-src 'self'; manifest-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"><meta name="referrer" content="no-referrer"><script>(()=>{const u=new URL(location.href),p=new URLSearchParams(u.hash.slice(1));if(p.has('access_token')||p.has('refresh_token')||p.has('error')||p.has('error_code')||p.has('error_description')||u.searchParams.has('code')||u.searchParams.has('error_code')){if(p.get('type')==='recovery'&&p.get('access_token')&&!p.has('error')&&!p.has('error_code')&&!u.searchParams.has('error_code'))window.pfRecoveryToken=p.get('access_token');window.pfAuthReturn=p.has('error')||p.has('error_code')||u.searchParams.has('error_code')?'error':'returned';u.hash='';for(const k of ['code','error','error_code','error_description','access_token','refresh_token','token_type','expires_in'])u.searchParams.delete(k);history.replaceState(null,'',u.pathname+u.search)}})();</script><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#132b46"><title>الإدارة المركزية للمرفأ</title><style>
 :root{
   --bg:#eef3f8;
   --surface:#ffffff;
@@ -1666,7 +1666,41 @@ async function loadRecords(section,offset=0){
  const controls=node('div');controls.className='settings-actions';const prev=node('button',t('السابق','Previous')),next=node('button',t('التالي','Next'));prev.disabled=offset===0;next.disabled=offset+50>=total;prev.onclick=()=>void loadRecords(section,Math.max(0,offset-50));next.onclick=()=>void loadRecords(section,offset+50);controls.append(prev,node('span',total?String(offset+1)+'–'+Math.min(offset+50,total)+' / '+total:'0'),next);box.append(controls);
  }catch{if(epoch===recordEpoch&&staffMode&&s===session)box.replaceChildren(node('p',t('تعذر عرض السجلات أو سُحبت الصلاحية.','Records unavailable or permission revoked.')))}
 }
-async function refreshOverview(){if(!staffMode||!session||staffBusy)return;staffBusy=true;const s=session;try{const r=await staffRPC('portfleet_staff_overview',{},s);if(s!==session||!staffMode)return;if(!r.ok||!r.data||Array.isArray(r.data)){if(r.status===403||r.data?.code==='42501'){returnPersonal();alert(t('لا توجد صلاحية للاطلاع المشترك.','No shared access permission.'));return}throw Error('network')}const d=await staffRPC('portfleet_staff_detail_access',{},s);if(s!==session||!staffMode)return;staffDetails=d.ok&&Array.isArray(d.data)?d.data.filter(k=>Object.hasOwn(r.data,k)):[];const p=await staffRPC('portfleet_staff_can_create_request',{},s);if(s!==session||!staffMode)return;staffCanCreate=p.ok&&p.data===true&&staffDetails.includes('requests');if(!staffCanCreate)closeRequestEntry();staffOverview=r.data;showOverview(staffOverview);if(recordSection){if(staffDetails.includes(recordSection))void loadRecords(recordSection,recordOffset);else clearRecords()}$('pf-staff-status').textContent=t('تم تحديث الصلاحيات والسجلات.','Access and records refreshed.')}catch{if(s===session&&staffMode){staffOverview={};staffDetails=[];staffCanCreate=false;closeRequestEntry();clearRecords();showOverview({});$('pf-staff-status').textContent=t('تعذر الاتصال؛ أُخفيت البيانات حتى التحقق.','Connection failed; data hidden until verified.')}}finally{staffBusy=false}}
+let staffViewEpoch=0;
+function hideStaffData(message){
+ staffViewEpoch++;staffOverview={};staffDetails=[];staffCanCreate=false;
+ closeRequestEntry();clearRecords();showOverview({});
+ $('pf-staff-status').textContent=message;
+}
+async function refreshOverview(){
+ if(!staffMode||!session||staffBusy||!navigator.onLine)return;
+ staffBusy=true;const s=session,epoch=staffViewEpoch;
+ const current=()=>s===session&&staffMode&&epoch===staffViewEpoch&&navigator.onLine;
+ try{
+  const r=await staffRPC('portfleet_staff_overview',{},s);if(!current())return;
+  if(!r.ok||!r.data||Array.isArray(r.data)){
+   if(r.status===403||r.data?.code==='42501'){
+    hideStaffData(t('سُحبت صلاحية الاطلاع المشترك.','Shared access revoked.'));
+    void returnPersonal();return;
+   }throw Error('network');
+  }
+  const d=await staffRPC('portfleet_staff_detail_access',{},s);if(!current())return;
+  if(!d.ok||!Array.isArray(d.data))throw Error('permission');
+  const details=d.data.filter(k=>Object.hasOwn(r.data,k));
+  const p=await staffRPC('portfleet_staff_can_create_request',{},s);if(!current())return;
+  if(!p.ok||typeof p.data!=='boolean')throw Error('permission');
+  staffDetails=details;staffCanCreate=p.data===true&&details.includes('requests');
+  if(!staffCanCreate)closeRequestEntry();
+  staffOverview=r.data;showOverview(staffOverview);
+  if(recordSection){if(staffDetails.includes(recordSection))void loadRecords(recordSection,recordOffset);else clearRecords()}
+  $('pf-staff-status').textContent=t('تم تحديث الصلاحيات والسجلات.','Access and records refreshed.');
+ }catch{if(current())hideStaffData(t('تعذر الاتصال أو التحقق من الصلاحيات؛ أُخفيت البيانات.','Access could not be verified; data hidden.'))}
+ finally{staffBusy=false}
+}
+window.addEventListener('offline',()=>{if(staffMode)hideStaffData(t('انقطع الاتصال؛ أُخفيت بيانات الإدارة المشتركة.','Offline; shared administration data hidden.'))});
+window.addEventListener('online',()=>{if(staffMode)void refreshOverview()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&staffMode)void refreshOverview()});
+
 function closeRequestEntry(){requestEpoch++;requestBusy=false;const box=$('pf-request-entry');box.replaceChildren();box.hidden=true}
 function openRequestEntry(){
  if(!staffMode||!session||!staffCanCreate||requestBusy)return;
