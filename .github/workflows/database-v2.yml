@@ -66,6 +66,14 @@ jobs:
         run: psql -X -v ON_ERROR_STOP=1 -f database/v2/015-reservations-crane-shifts.sql
       - name: Test booking and crane shift rules
         run: psql -X -v ON_ERROR_STOP=1 -f database/v2/016-reservations-crane-shifts-test.sql
+      - name: Install staged trip transactions
+        run: psql -X -v ON_ERROR_STOP=1 -f database/v2/017-trip-movements.sql
+      - name: Test trip dispatch and return
+        run: psql -X -v ON_ERROR_STOP=1 -f database/v2/018-trip-movements-test.sql
+      - name: Install staged dedicated vehicle assignments
+        run: psql -X -v ON_ERROR_STOP=1 -f database/v2/019-assignments.sql
+      - name: Test dedicated vehicle allocation and return
+        run: psql -X -v ON_ERROR_STOP=1 -f database/v2/020-assignments-test.sql
       - name: Run two-session concurrency and stale-source tests
         run: python3 database/v2/ci-concurrency.py
       - name: Exercise backup and isolated restore
