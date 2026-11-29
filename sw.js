@@ -1,4 +1,4 @@
-const CACHE='portfleet-v7-install-55';
+const CACHE='portfleet-v7-install-56';
 const ROOT=self.registration.scope;
 const HOME=new URL('index.html',ROOT).href;
 const OWNER=new URL('owner.html',ROOT).href;
