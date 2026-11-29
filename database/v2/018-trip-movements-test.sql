@@ -40,7 +40,7 @@ begin
   perform portfleet_v2_api.move_trip(o,'a0000000-0000-4000-8000-000000000005','ci-r2','dispatch',149);
   raise exception 'EXPECTED_PREVIOUS_TRIP_METER_DENIAL';
  exception when invalid_parameter_value then if sqlerrm<>'METER_REGRESSION' then raise;end if;end;
- select count(*) into n from portfleet_v2_api.audit_page(o) a where a->>'action'='trip.move';
+ select count(*) into n from portfleet_v2_api.audit_page(o) as audit_row(entry) where audit_row.entry->>'action'='trip.move';
  if n<>2 then raise exception 'BAD_TRIP_AUDIT';end if;
 end $$;
 reset role;
