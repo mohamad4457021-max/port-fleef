@@ -22,6 +22,14 @@ begin
  where r.owner_id=u and r.status in ('معتمد','منطلق') and
  (a.kind is distinct from 'سيارة خدمة' or e.record_id is null))
  then raise exception 'CENTRAL_REQUEST_RESOURCE_INVALID' using errcode='22023';end if;
+ -- Check qualifications when a reservation is newly approved or dispatched.
+ if exists(select 1 from portfleet_v2.requests r join portfleet_v2.staff e on e.owner_id=r.owner_id and e.record_id=r.driver_id
+ where r.owner_id=u and r.status in ('معتمد','منطلق')
+ and not exists(select 1 from jsonb_array_elements(coalesce(prior->'requests','[]'::jsonb)) o(v)
+ where o.v->>'id'=r.record_id and o.v->>'status'=r.status and o.v->>'asset'=r.asset_id and o.v->>'driver'=r.driver_id)
+ and (e.payload->>'role' is distinct from 'سائق' or e.payload->>'qual' is distinct from 'سيارة خدمة'
+ or e.expiry is null or e.expiry<least(d,r.start_at::date)))
+ then raise exception 'CENTRAL_DRIVER_QUALIFICATION_INVALID' using errcode='22023';end if;
  -- Scheduled intervals must not overlap; only one actual dispatch per vehicle/driver.
  if exists(select 1 from portfleet_v2.requests r join portfleet_v2.requests q on q.owner_id=r.owner_id and q.record_id>r.record_id
  where r.owner_id=u and r.status in ('معتمد','منطلق') and q.status in ('معتمد','منطلق')
