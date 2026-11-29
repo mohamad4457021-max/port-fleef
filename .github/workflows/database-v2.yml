@@ -62,6 +62,10 @@ jobs:
         run: psql -X -v ON_ERROR_STOP=1 -f database/v2/013-maintenance-transactions.sql
       - name: Verify maintenance and inventory integration
         run: psql -X -v ON_ERROR_STOP=1 -f database/v2/014-maintenance-transactions-test.sql
+      - name: Install staged reservation and crane registration
+        run: psql -X -v ON_ERROR_STOP=1 -f database/v2/015-reservations-crane-shifts.sql
+      - name: Test booking and crane shift rules
+        run: psql -X -v ON_ERROR_STOP=1 -f database/v2/016-reservations-crane-shifts-test.sql
       - name: Run two-session concurrency and stale-source tests
         run: python3 database/v2/ci-concurrency.py
       - name: Exercise backup and isolated restore
