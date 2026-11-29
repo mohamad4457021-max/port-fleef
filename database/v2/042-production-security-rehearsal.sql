@@ -42,7 +42,7 @@ begin
  execute 'reset role';
  -- The statement-level audit guards must reject even an empty UPDATE or DELETE.
  begin
-  update public.portfleet_staff_history set id=id where false;
+  update public.portfleet_staff_history set changed_at=changed_at where false;
   raise exception 'HISTORY_UPDATE_ALLOWED';
  exception when object_not_in_prerequisite_state then if sqlerrm<>'AUDIT_APPEND_ONLY' then raise;end if;end;
  begin
