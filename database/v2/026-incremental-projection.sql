@@ -236,6 +236,8 @@ begin
   exception when unique_violation or foreign_key_violation then
    -- Nested transaction rolls back all partial delta writes before full rebuild.
    mode:='fallback';
+  when check_violation or not_null_violation or invalid_datetime_format or datetime_field_overflow or numeric_value_out_of_range or invalid_text_representation then
+   raise exception 'PROJECTION_VALIDATION_FAILED' using errcode='22023';
   end;
  end if;
  if portfleet_v2.refresh_projection(new.owner_id) is distinct from 'ready' then
