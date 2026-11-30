@@ -126,7 +126,7 @@ begin
  raise exception 'INVALID_DATE' using errcode='22023'; end if;
  v_request:=jsonb_build_object('id',p_id::text,'dept',btrim(p_department),'purpose',btrim(p_purpose),
  'start',p_start,'end',p_end,'status','معلق','created_by',v_actor::text);
- select s.owner_id,s.snapshot,s.revision into v_owner,v_state,v_revision
+ select s.owner_id,s.revision into v_owner,v_revision
  from public.portfleet_state s join public.portfleet_owner o on o.user_id=s.owner_id for update of s;
  if not found then raise exception 'OWNER_SNAPSHOT_REQUIRED' using errcode='22023'; end if;
  -- Native mode: the legacy row is only a lock/checkpoint, not a data source.
