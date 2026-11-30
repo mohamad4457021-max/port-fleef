@@ -28,3 +28,16 @@ export async function synchronizeNative(client,store,{initialize=false}={}){
  const next={revision:m.revision,snapshot,pending:null};
  if(!await store.cas(old,next))fail('LOCAL_CONFLICT');return next
 }
+
+export async function resolveNativePending(client,store){
+ const old=await store.read(),p=pending(old.pending);
+ if(p.expected!==old.revision)fail('INVALID_PENDING');
+ const receipt=response(await client.cancelPending(p.operation,p.expected,p.action,p.arguments));
+ if(!obj(receipt)||!['cancelled','committed'].includes(receipt.status)||!integer(receipt.revision)||receipt.revision<=p.expected)fail('INVALID_RECEIPT');
+ const m=manifest(response(await client.manifest()));if(m.revision<receipt.revision)fail('INVALID_RECEIPT');
+ const snapshot=await differentialRead(client,old,m),end=manifest(response(await client.manifest()));
+ if(end.revision!==m.revision)fail('REVISION_CONFLICT');
+ const next={revision:m.revision,snapshot,pending:null};
+ if(!await store.cas(old,next))fail('LOCAL_CONFLICT');
+ return {status:receipt.status,state:next}
+}
