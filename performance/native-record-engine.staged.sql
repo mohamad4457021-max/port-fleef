@@ -245,23 +245,10 @@ begin
   ref:=portfleet_v2.native_text(p,'code',128);kind:=portfleet_v2.native_text(p,'type',40);label:=portfleet_v2.native_text(p,'status',40);eid:=portfleet_v2.native_text(p,'safe',4);
   perform portfleet_v2.native_text(p,'model',500);m:=portfleet_v2.native_number(p,'meter');q:=portfleet_v2.native_number(p,'tank');x:=portfleet_v2.native_number(p,'ref');
   if kind not in ('رافعة','آلية ثقيلة','سيارة خدمة','سيارة مخصصة') or label not in ('جاهزة','قيد التشغيل','صيانة','متوقفة') or eid not in ('نعم','لا') or (label in ('صيانة','متوقفة') and eid<>'لا') then raise exception 'INVALID_ASSET' using errcode='22023';end if;
-  if coalesce(p->>'year','')<>'' and (p->>'year'!~'^[0-9]{4}
- update portfleet_v2.native_workspace set revision=w.revision+1 where owner_id=u;
- insert into portfleet_v2.native_receipt(owner_id,operation_id,actor_id,expected_revision,resulting_revision,action,arguments) values(u,op,actor,expected,w.revision+1,action,p);
- return w.revision+1;
-end $f$;
-
--- Public wrapper is deliberately inaccessible until activation and authorization tests.
-create function public.portfleet_native_submit(p_operation uuid,p_expected bigint,p_action text,p_arguments jsonb)
-returns bigint language plpgsql security definer set search_path to '' as $f$
-declare u uuid:=auth.uid();
-begin
- if not portfleet_guard.owner_active() then raise exception 'OWNER_REQUIRED' using errcode='42501';end if;
- return portfleet_v2.native_apply(u,u,p_operation,p_expected,p_action,p_arguments);
-end $f$;
-revoke all on function public.portfleet_native_submit(uuid,bigint,text,jsonb) from public,anon,authenticated;
-revoke all on function portfleet_v2.native_apply(uuid,uuid,uuid,bigint,text,jsonb),portfleet_v2.native_position(uuid,text),portfleet_v2.native_text(jsonb,text,int),portfleet_v2.native_number(jsonb,text,boolean),portfleet_v2.native_date(jsonb,text),portfleet_v2.native_time(jsonb,text),portfleet_v2.native_fields(jsonb,text[]),portfleet_v2.block_legacy_native_write() from public,anon,authenticated;
- or (p->>'year')::int not between 1900 and extract(year from today)::int+1) then raise exception 'INVALID_YEAR' using errcode='22023';end if;
+  if coalesce(p->>'year','')<>'' then
+   if (p->>'year') !~ '^[0-9]{4}$' then raise exception 'INVALID_YEAR' using errcode='22023';end if;
+   if (p->>'year')::int < 1900 or (p->>'year')::int > extract(year from today)::int+1 then raise exception 'INVALID_YEAR' using errcode='22023';end if;
+  end if;
   if exists(select 1 from portfleet_v2.assets t where t.owner_id=u and t.record_id<>aid and portfleet_v2.native_code(t.code)=portfleet_v2.native_code(ref)) then raise exception 'DUPLICATE_CODE' using errcode='22023';end if;
   payload:=(p-'id')||jsonb_build_object('id',aid,'code',ref,'unit',case when kind like 'سيارة%' then 'كم' else 'ساعة' end);
   if action='asset.new' then
