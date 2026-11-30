@@ -94,6 +94,7 @@ end $f$;
 -- database administration during rollback-only tests. No generic row patch.
 create function portfleet_v2.native_apply(u uuid,actor uuid,op uuid,expected bigint,action text,p jsonb)
 returns bigint language plpgsql set search_path to '' as $f$
+<<cmdvars>>
 declare
  w portfleet_v2.native_workspace%rowtype; receipt portfleet_v2.native_receipt%rowtype;
  a portfleet_v2.assets%rowtype; e portfleet_v2.staff%rowtype; pt portfleet_v2.parts%rowtype;
@@ -261,7 +262,7 @@ begin
    if exists(select 1 from portfleet_v2.work t where t.owner_id=u and t.asset_id=aid and t.status<>'مغلق') and (label<>'صيانة' or eid<>'لا') then raise exception 'OPEN_WORK' using errcode='22023';end if;
    if exists(select 1 from portfleet_v2.requests t where t.owner_id=u and t.asset_id=aid and t.status='منطلق') and (label<>'قيد التشغيل' or eid<>'نعم') then raise exception 'ACTIVE_TRIP' using errcode='22023';end if;
    if label='قيد التشغيل' and a.status<>'قيد التشغيل' then raise exception 'USE_DISPATCH' using errcode='22023';end if;
-   update portfleet_v2.assets set code=ref,kind=native_apply.kind,meter=m,tank=q,status=label,safe=eid,payload=native_apply.payload where owner_id=u and record_id=aid;
+   update portfleet_v2.assets set code=ref,kind=cmdvars.kind,meter=m,tank=q,status=label,safe=eid,payload=cmdvars.payload where owner_id=u and record_id=aid;
   end if;
 
  elsif action in ('staff.new','staff.edit') then
@@ -274,7 +275,7 @@ begin
   if action='staff.new' then insert into portfleet_v2.staff values(u,eid,portfleet_v2.native_position(u,'staff'),payload,ref,label,day);
   else
    if exists(select 1 from portfleet_v2.requests t where t.owner_id=u and t.driver_id=eid and t.status in ('معتمد','منطلق') and (kind<>'سائق' or aid<>'سيارة خدمة' or day<greatest(today,t.start_at::date))) then raise exception 'ACTIVE_DRIVER_QUALIFICATION' using errcode='22023';end if;
-   update portfleet_v2.staff set code=ref,name=label,expiry=day,payload=native_apply.payload where owner_id=u and record_id=eid;if not found then raise exception 'STAFF_NOT_FOUND' using errcode='22023';end if;
+   update portfleet_v2.staff set code=ref,name=label,expiry=day,payload=cmdvars.payload where owner_id=u and record_id=eid;if not found then raise exception 'STAFF_NOT_FOUND' using errcode='22023';end if;
   end if;
 
  elsif action='part.new' then
@@ -315,7 +316,7 @@ begin
   elsif p?'passed' then raise exception 'INVALID_INSPECTION_STAGE' using errcode='22023';end if;
   payload:=job.payload||jsonb_build_object('status',label,'cost',cost,'history',coalesce(job.payload->'history','[]')||jsonb_build_array(jsonb_build_object('status',label,'note',ref,'date',clock_timestamp())));
   if label='مغلق' then payload:=payload||jsonb_build_object('closedAt',clock_timestamp());end if;
-  update portfleet_v2.work set status=label,cost=native_apply.cost,payload=native_apply.payload where owner_id=u and record_id=wid;
+  update portfleet_v2.work set status=label,cost=cmdvars.cost,payload=cmdvars.payload where owner_id=u and record_id=wid;
 
  elsif action='part.replace' then
   perform portfleet_v2.native_fields(p,array['asset','part','qty','ref']);
