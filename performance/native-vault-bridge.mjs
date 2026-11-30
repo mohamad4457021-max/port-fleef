@@ -8,8 +8,8 @@ const hash=async raw=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-
 const unpack=v=>{const m=JSON.parse(v.data.meta||'null');if(!m||!Number.isSafeInteger(m.revision)||m.revision<1||typeof m.hash!=='string')fail('LOCAL_MIGRATION_REQUIRED');return m};
 export async function migrateNativeVault(vault,client,{digest=hash}={}){
  const v=vault.read(),m=unpack(v);
+ if(m.native===true){if(m.pending)fail('UNACKNOWLEDGED_LEGACY_OPERATION');return makeNativeVaultStore(vault,{digest})}
  if(m.pending||m.nativePending)fail('UNACKNOWLEDGED_LEGACY_OPERATION');
- if(m.native===true)return makeNativeVaultStore(vault,{digest});
  if(await digest(v.data.current)!==m.hash)fail('UNSYNCED_LOCAL_RECORDS');
  const manifest=response(await client.manifest());if(manifest.mode!=='native'||manifest.revision!==m.revision)fail('MIGRATION_REVISION_MISMATCH');
  const remote=await fullRead(client,manifest),local=JSON.parse(v.data.current);
