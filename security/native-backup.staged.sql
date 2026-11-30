@@ -63,9 +63,9 @@ begin
  h:=portfleet_v2.backup_head(u);
  if h is distinct from p_head then raise exception 'BACKUP_REVISION_CHANGED' using errcode='40001';end if;
  if c.scoped then
-  execute format('select coalesce(jsonb_agg(to_jsonb(q) order by q.%I),''[]''::jsonb) from (select * from %I.%I where owner_id=$1 order by %I limit $2 offset $3) q',c.sortcol,c.ns,c.tab,c.sortcol) into data using u,p_limit,p_offset;
+  execute format('select coalesce(jsonb_agg(to_jsonb(q)::text order by q.%I),''[]''::jsonb) from (select * from %I.%I where owner_id=$1 order by %I limit $2 offset $3) q',c.sortcol,c.ns,c.tab,c.sortcol) into data using u,p_limit,p_offset;
  else
-  execute format('select coalesce(jsonb_agg(to_jsonb(q) order by q.%I),''[]''::jsonb) from (select * from %I.%I order by %I limit $1 offset $2) q',c.sortcol,c.ns,c.tab,c.sortcol) into data using p_limit,p_offset;
+  execute format('select coalesce(jsonb_agg(to_jsonb(q)::text order by q.%I),''[]''::jsonb) from (select * from %I.%I order by %I limit $1 offset $2) q',c.sortcol,c.ns,c.tab,c.sortcol) into data using p_limit,p_offset;
  end if;
  return jsonb_build_object('head',h,'section',p_section,'offset',p_offset,'rows',data,'next_offset',p_offset+jsonb_array_length(data));
 end $f$;
