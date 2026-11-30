@@ -113,7 +113,7 @@ begin
   end if;
   if p?'unitCost' then price:=portfleet_v2.native_number(p,'unitCost');end if;
   if exists(with ledger as (
-   select movement_date d,case when kind='استلام' then qty else -qty end amount from portfleet_v2.fuel where owner_id=u
+   select f.movement_date d,case when f.kind='استلام' then f.qty else -f.qty end amount from portfleet_v2.fuel f where f.owner_id=u
    union all select day,case when kind='استلام' then q else -q end
   ),daily as(select d,sum(amount) amount from ledger group by d), running as(select sum(amount) over(order by d) balance from daily) select 1 from running where balance<0)
   then raise exception 'INSUFFICIENT_HISTORICAL_FUEL' using errcode='22023';end if;
