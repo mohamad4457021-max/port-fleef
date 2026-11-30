@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {pageWindow,lazyRows,selectRows} from './ui-paging.mjs';
+const sample=Array.from({length:50000},(_,i)=>({id:i+1,code:'QA-'+(i+1)}));
+test('only 40 rows materialized for the first page',()=>{let calls=0;const v=selectRows(lazyRows(sample,r=>{calls++;return [r.code]}),null);assert.equal(calls,40);assert.equal(v.count,50000);assert.equal(v.pages,1250);assert.deepEqual(v.rows.at(-1),['QA-40'])});
+test('last page accessible',()=>{const v=selectRows(lazyRows(sample,r=>[r.code]),null,1249);assert.equal(v.rows.length,40);assert.deepEqual(v.rows.at(-1),['QA-50000'])});
+test('search scans all records, then resets an out-of-range page',()=>{const v=selectRows(lazyRows(sample,r=>[r.code]),r=>r[0]==='QA-50000',1249);assert.equal(v.count,1);assert.equal(v.index,0);assert.deepEqual(v.rows,[['QA-50000']])});
+test('no results',()=>{const v=selectRows(lazyRows(sample,r=>[r.code]),()=>false,1);assert.equal(v.count,0);assert.deepEqual(v.rows,[])});
+test('full print does not truncate',()=>{const v=selectRows(lazyRows(sample,r=>[r.code]),null,1249,true);assert.equal(v.rows.length,50000);assert.deepEqual(v.rows.at(-1),['QA-50000'])});
+test('page clamps after deletion or filter',()=>{const v=selectRows(lazyRows(sample.slice(0,41),r=>[r.code]),null,1249);assert.equal(v.index,1);assert.deepEqual(v.rows,[['QA-41']])});
+test('eager table fallback and invalid input',()=>{assert.deepEqual(selectRows([['a'],['b']],r=>r[0]==='b').rows,[['b']]);assert.throws(()=>pageWindow(-1),/INVALID_PAGE/)});
