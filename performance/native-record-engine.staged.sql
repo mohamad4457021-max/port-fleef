@@ -33,6 +33,8 @@ create function portfleet_v2.native_code(v text) returns text language sql immut
  select lower(regexp_replace(btrim(translate(v,'٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹','01234567890123456789')),'[[:space:]]+',' ','g'))
 $f$;
 revoke all on function portfleet_v2.native_code(text) from public,anon,authenticated;
+create index native_asset_normalized_code on portfleet_v2.assets(owner_id,portfleet_v2.native_code(code));
+create index native_staff_normalized_code on portfleet_v2.staff(owner_id,portfleet_v2.native_code(code));
 
 -- Existing snapshot writers must fail closed in native mode.
 -- Activation must lock the legacy row first and verify a full independent checkpoint.
@@ -101,10 +103,11 @@ declare
  job portfleet_v2.work%rowtype; req portfleet_v2.requests%rowtype; ass portfleet_v2.assignments%rowtype;
  rid text:=op::text; aid text; eid text; pid text; wid text; ref text; kind text; label text;
  day date; today date:=(now() at time zone 'Asia/Damascus')::date; start_at timestamp; end_at timestamp;
+ batch_row jsonb; batch_index int;
  q numeric; m numeric; cost numeric; interval_n numeric; x numeric; y numeric; z numeric; tons numeric; f numeric; price numeric; newqty numeric; payload jsonb;
 begin
  if u is null or actor is distinct from u or not exists(select 1 from public.portfleet_owner o where o.user_id=u) then raise exception 'OWNER_REQUIRED' using errcode='42501';end if;
- if op is null or expected is null or expected<1 or action is null or jsonb_typeof(p) is distinct from 'object' or octet_length(p::text)>65536 then raise exception 'INVALID_COMMAND' using errcode='22023';end if;
+ if op is null or expected is null or expected<1 or action is null or jsonb_typeof(p) is distinct from 'object' or octet_length(p::text)>case when action='registry.import' then 3145728 else 65536 end then raise exception 'INVALID_COMMAND' using errcode='22023';end if;
  select * into w from portfleet_v2.native_workspace where owner_id=u for update;
  if not found or not w.enabled then raise exception 'NATIVE_NOT_ENABLED' using errcode='55000';end if;
  select * into receipt from portfleet_v2.native_receipt where owner_id=u and operation_id=op;
@@ -347,6 +350,56 @@ begin
   begin execute format('delete from portfleet_v2.%I where owner_id=$1 and record_id=$2',kind) using u,aid;
   exception when foreign_key_violation then raise exception 'RECORD_LINKED' using errcode='22023';end;
   insert into portfleet_v2.native_deleted(owner_id,operation_id,section,record_id,prior_payload,reason) values(u,op,kind,aid,payload,ref);
+
+ elsif action='registry.import' then
+  if (p-array['section','rows'])<>'{}'::jsonb or p->>'section' is null or p->>'section' not in ('assets','staff') or jsonb_typeof(p->'rows') is distinct from 'array' then raise exception 'INVALID_IMPORT' using errcode='22023';end if;
+  if jsonb_array_length(p->'rows') not between 1 and 3000 then raise exception 'INVALID_IMPORT_COUNT' using errcode='22023';end if;
+  batch_index:=0;
+  for batch_row in select value from jsonb_array_elements(p->'rows') loop
+   batch_index:=batch_index+1;
+   if p->>'section'='assets' then
+  perform portfleet_v2.native_fields(batch_row,array['id','code','type','model','plate','year','serial','department','notes','meter','status','safe','tank','ref']);
+  aid:=rid||':'||batch_index::text;if batch_row?'id' then raise exception 'INVALID_ID' using errcode='22023';end if;
+  ref:=portfleet_v2.native_text(batch_row,'code',128);kind:=portfleet_v2.native_text(batch_row,'type',40);label:=portfleet_v2.native_text(batch_row,'status',40);eid:=portfleet_v2.native_text(batch_row,'safe',4);
+  perform portfleet_v2.native_text(batch_row,'model',500);m:=portfleet_v2.native_number(batch_row,'meter');q:=portfleet_v2.native_number(batch_row,'tank');x:=portfleet_v2.native_number(batch_row,'ref');
+  if kind not in ('رافعة','آلية ثقيلة','سيارة خدمة','سيارة مخصصة') or label not in ('جاهزة','قيد التشغيل','صيانة','متوقفة') or eid not in ('نعم','لا') or (label in ('صيانة','متوقفة') and eid<>'لا') then raise exception 'INVALID_ASSET' using errcode='22023';end if;
+  if coalesce(batch_row->>'year','')<>'' then
+   if (batch_row->>'year') !~ '^[0-9]{4}
+ end if;
+ update portfleet_v2.native_workspace set revision=w.revision+1 where owner_id=u;
+ insert into portfleet_v2.native_receipt(owner_id,operation_id,actor_id,expected_revision,resulting_revision,action,arguments) values(u,op,actor,expected,w.revision+1,action,p);
+ return w.revision+1;
+end $f$;
+
+-- Public wrapper is deliberately inaccessible until activation and authorization tests.
+create function public.portfleet_native_submit(p_operation uuid,p_expected bigint,p_action text,p_arguments jsonb)
+returns bigint language plpgsql security definer set search_path to '' as $f$
+declare u uuid:=auth.uid();
+begin
+ if not portfleet_guard.owner_active() then raise exception 'OWNER_REQUIRED' using errcode='42501';end if;
+ return portfleet_v2.native_apply(u,u,p_operation,p_expected,p_action,p_arguments);
+end $f$;
+revoke all on function public.portfleet_native_submit(uuid,bigint,text,jsonb) from public,anon,authenticated;
+revoke all on function portfleet_v2.native_apply(uuid,uuid,uuid,bigint,text,jsonb),portfleet_v2.native_position(uuid,text),portfleet_v2.native_text(jsonb,text,int),portfleet_v2.native_number(jsonb,text,boolean),portfleet_v2.native_date(jsonb,text),portfleet_v2.native_time(jsonb,text),portfleet_v2.native_fields(jsonb,text[]),portfleet_v2.block_legacy_native_write() from public,anon,authenticated;
+ then raise exception 'INVALID_YEAR' using errcode='22023';end if;
+   if (batch_row->>'year')::int < 1900 or (batch_row->>'year')::int > extract(year from today)::int+1 then raise exception 'INVALID_YEAR' using errcode='22023';end if;
+  end if;
+  if exists(select 1 from portfleet_v2.assets t where t.owner_id=u and t.record_id<>aid and portfleet_v2.native_code(t.code)=portfleet_v2.native_code(ref)) then raise exception 'DUPLICATE_CODE' using errcode='22023';end if;
+  payload:=(batch_row-'id')||jsonb_build_object('id',aid,'code',ref,'unit',case when kind like 'سيارة%' then 'كم' else 'ساعة' end);
+  if label='قيد التشغيل' then raise exception 'INVALID_INITIAL_STATUS' using errcode='22023';end if;
+  insert into portfleet_v2.assets values(u,aid,portfleet_v2.native_position(u,'assets'),payload,ref,kind,m,q,label,eid);
+
+   else
+  perform portfleet_v2.native_fields(batch_row,array['id','code','name','role','qual','expiry']);
+  eid:=rid||':'||batch_index::text;if batch_row?'id' then raise exception 'INVALID_ID' using errcode='22023';end if;
+  ref:=portfleet_v2.native_text(batch_row,'code',128);label:=portfleet_v2.native_text(batch_row,'name',500);kind:=portfleet_v2.native_text(batch_row,'role',40);aid:=portfleet_v2.native_text(batch_row,'qual',40);day:=portfleet_v2.native_date(batch_row,'expiry');
+  if kind not in ('سائق','مشغل','فني') or aid not in ('رافعة','آلية ثقيلة','سيارة خدمة','سيارة مخصصة') then raise exception 'INVALID_STAFF' using errcode='22023';end if;
+  if exists(select 1 from portfleet_v2.staff t where t.owner_id=u and t.record_id<>eid and portfleet_v2.native_code(t.code)=portfleet_v2.native_code(ref)) then raise exception 'DUPLICATE_CODE' using errcode='22023';end if;
+  payload:=(batch_row-'id')||jsonb_build_object('id',eid,'code',ref,'name',label);
+  insert into portfleet_v2.staff values(u,eid,portfleet_v2.native_position(u,'staff'),payload,ref,label,day);
+
+   end if;
+  end loop;
  else raise exception 'UNSUPPORTED_COMMAND' using errcode='22023';
  end if;
  update portfleet_v2.native_workspace set revision=w.revision+1 where owner_id=u;
