@@ -339,7 +339,7 @@ begin
   if kind='requests' and payload->>'status'='منطلق' or kind='work' and payload->>'status'<>'مغلق' or kind='parts' and (payload->>'qty')::numeric<>0 then raise exception 'DELETE_BLOCKED' using errcode='22023';end if;
   if kind='fuel' and exists(with daily as(select movement_date d,sum(case when f.kind='استلام' then f.qty else -f.qty end) q from portfleet_v2.fuel f where f.owner_id=u and f.record_id<>aid group by movement_date),running as(select sum(daily.q) over(order by d) balance from daily) select 1 from running where balance<0) then raise exception 'FUEL_REVERSAL_NEGATIVE' using errcode='22023';end if;
   if kind='moves' then
-   select * into strict pt from portfleet_v2.parts where owner_id=u and record_id=payload->>'part';
+   select * into strict pt from portfleet_v2.parts where owner_id=u and record_id=cmdvars.payload->>'part';
    newqty:=pt.qty+case when payload->>'kind'='صرف' then (payload->>'qty')::numeric else -(payload->>'qty')::numeric end;
    if newqty<0 then raise exception 'STOCK_REVERSAL_NEGATIVE' using errcode='22023';end if;
    update portfleet_v2.parts set qty=newqty,payload=jsonb_set(parts.payload,'{qty}',to_jsonb(newqty)) where owner_id=u and record_id=pt.record_id;
