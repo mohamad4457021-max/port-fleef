@@ -16,7 +16,7 @@ begin
    page:=portfleet_v2.backup_page(u,h,c.section,ofs,1);items:=page->'rows';
    if page->'head' is distinct from h or (page->>'offset')::bigint<>ofs or (page->>'next_offset')::bigint<>ofs+jsonb_array_length(items) then raise exception 'BAD_BACKUP_PAGE';end if;
    exit when jsonb_array_length(items)=0;
-   execute format('insert into pg_temp.%I select * from jsonb_populate_recordset(null::%I.%I,$1)',dest,c.ns,c.tab) using items;
+   execute format('insert into pg_temp.%I select * from jsonb_populate_recordset(null::%I.%I,$1)',dest,c.ns,c.tab) using (select jsonb_agg(x::jsonb) from jsonb_array_elements_text(items) x);
    ofs:=ofs+jsonb_array_length(items);
    if ofs>cnt then raise exception 'BACKUP_COUNT_OVERFLOW';end if;
   end loop;
