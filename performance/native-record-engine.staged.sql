@@ -21,6 +21,19 @@ revoke all on portfleet_v2.native_workspace,portfleet_v2.native_receipt from pub
 create trigger native_receipt_immutable before update or delete or truncate on portfleet_v2.native_receipt
 for each statement execute function portfleet_v2.reject_audit_mutation();
 
+create table portfleet_v2.native_deleted(
+ owner_id uuid not null references portfleet_v2.native_workspace(owner_id),
+ operation_id uuid not null,section text not null,record_id text not null,prior_payload jsonb not null,reason text not null,
+ primary key(owner_id,operation_id), foreign key(owner_id,operation_id) references portfleet_v2.native_receipt(owner_id,operation_id) deferrable initially deferred
+);
+alter table portfleet_v2.native_deleted enable row level security;
+revoke all on portfleet_v2.native_deleted from public,anon,authenticated;
+create trigger native_deleted_immutable before update or delete or truncate on portfleet_v2.native_deleted for each statement execute function portfleet_v2.reject_audit_mutation();
+create function portfleet_v2.native_code(v text) returns text language sql immutable set search_path to '' as $f$
+ select lower(regexp_replace(btrim(translate(v,'٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹','01234567890123456789')),'[[:space:]]+',' ','g'))
+$f$;
+revoke all on function portfleet_v2.native_code(text) from public,anon,authenticated;
+
 -- Existing snapshot writers must fail closed in native mode.
 -- Activation must lock the legacy row first and verify a full independent checkpoint.
 create function portfleet_v2.block_legacy_native_write() returns trigger
@@ -225,6 +238,127 @@ begin
     update portfleet_v2.assets set meter=m,status='قيد التشغيل',payload=assets.payload||jsonb_build_object('meter',m,'status','قيد التشغيل') where owner_id=u and record_id=aid;
    end if;
   end if;
+
+ elsif action in ('asset.new','asset.edit') then
+  perform portfleet_v2.native_fields(p,array['id','code','type','model','plate','year','serial','department','notes','meter','status','safe','tank','ref']);
+  if action='asset.edit' then aid:=portfleet_v2.native_text(p,'id',128);else aid:=rid;if p?'id' then raise exception 'INVALID_ID' using errcode='22023';end if;end if;
+  ref:=portfleet_v2.native_text(p,'code',128);kind:=portfleet_v2.native_text(p,'type',40);label:=portfleet_v2.native_text(p,'status',40);eid:=portfleet_v2.native_text(p,'safe',4);
+  perform portfleet_v2.native_text(p,'model',500);m:=portfleet_v2.native_number(p,'meter');q:=portfleet_v2.native_number(p,'tank');x:=portfleet_v2.native_number(p,'ref');
+  if kind not in ('رافعة','آلية ثقيلة','سيارة خدمة','سيارة مخصصة') or label not in ('جاهزة','قيد التشغيل','صيانة','متوقفة') or eid not in ('نعم','لا') or (label in ('صيانة','متوقفة') and eid<>'لا') then raise exception 'INVALID_ASSET' using errcode='22023';end if;
+  if coalesce(p->>'year','')<>'' and (p->>'year'!~'^[0-9]{4}
+ update portfleet_v2.native_workspace set revision=w.revision+1 where owner_id=u;
+ insert into portfleet_v2.native_receipt(owner_id,operation_id,actor_id,expected_revision,resulting_revision,action,arguments) values(u,op,actor,expected,w.revision+1,action,p);
+ return w.revision+1;
+end $f$;
+
+-- Public wrapper is deliberately inaccessible until activation and authorization tests.
+create function public.portfleet_native_submit(p_operation uuid,p_expected bigint,p_action text,p_arguments jsonb)
+returns bigint language plpgsql security definer set search_path to '' as $f$
+declare u uuid:=auth.uid();
+begin
+ if not portfleet_guard.owner_active() then raise exception 'OWNER_REQUIRED' using errcode='42501';end if;
+ return portfleet_v2.native_apply(u,u,p_operation,p_expected,p_action,p_arguments);
+end $f$;
+revoke all on function public.portfleet_native_submit(uuid,bigint,text,jsonb) from public,anon,authenticated;
+revoke all on function portfleet_v2.native_apply(uuid,uuid,uuid,bigint,text,jsonb),portfleet_v2.native_position(uuid,text),portfleet_v2.native_text(jsonb,text,int),portfleet_v2.native_number(jsonb,text,boolean),portfleet_v2.native_date(jsonb,text),portfleet_v2.native_time(jsonb,text),portfleet_v2.native_fields(jsonb,text[]),portfleet_v2.block_legacy_native_write() from public,anon,authenticated;
+ or (p->>'year')::int not between 1900 and extract(year from today)::int+1) then raise exception 'INVALID_YEAR' using errcode='22023';end if;
+  if exists(select 1 from portfleet_v2.assets t where t.owner_id=u and t.record_id<>aid and portfleet_v2.native_code(t.code)=portfleet_v2.native_code(ref)) then raise exception 'DUPLICATE_CODE' using errcode='22023';end if;
+  payload:=(p-'id')||jsonb_build_object('id',aid,'code',ref,'unit',case when kind like 'سيارة%' then 'كم' else 'ساعة' end);
+  if action='asset.new' then
+   if label='قيد التشغيل' then raise exception 'INVALID_INITIAL_STATUS' using errcode='22023';end if;
+   insert into portfleet_v2.assets values(u,aid,portfleet_v2.native_position(u,'assets'),payload,ref,kind,m,q,label,eid);
+  else
+   select * into a from portfleet_v2.assets where owner_id=u and record_id=aid;
+   if not found or m<a.meter then raise exception 'INVALID_ASSET_METER' using errcode='22023';end if;
+   if kind<>a.kind and (exists(select 1 from portfleet_v2.requests t where t.owner_id=u and t.asset_id=aid) or exists(select 1 from portfleet_v2.assignments t where t.owner_id=u and t.asset_id=aid) or exists(select 1 from portfleet_v2.cranes t where t.owner_id=u and t.asset_id=aid) or exists(select 1 from portfleet_v2.fuel t where t.owner_id=u and t.asset_id=aid) or exists(select 1 from portfleet_v2.work t where t.owner_id=u and t.asset_id=aid) or exists(select 1 from portfleet_v2.plans t where t.owner_id=u and t.asset_id=aid) or exists(select 1 from portfleet_v2.oils t where t.owner_id=u and t.asset_id=aid)) then raise exception 'ASSET_TYPE_LINKED' using errcode='22023';end if;
+   if exists(select 1 from portfleet_v2.work t where t.owner_id=u and t.asset_id=aid and t.status<>'مغلق') and (label<>'صيانة' or eid<>'لا') then raise exception 'OPEN_WORK' using errcode='22023';end if;
+   if exists(select 1 from portfleet_v2.requests t where t.owner_id=u and t.asset_id=aid and t.status='منطلق') and (label<>'قيد التشغيل' or eid<>'نعم') then raise exception 'ACTIVE_TRIP' using errcode='22023';end if;
+   if label='قيد التشغيل' and a.status<>'قيد التشغيل' then raise exception 'USE_DISPATCH' using errcode='22023';end if;
+   update portfleet_v2.assets set code=ref,kind=native_apply.kind,meter=m,tank=q,status=label,safe=eid,payload=native_apply.payload where owner_id=u and record_id=aid;
+  end if;
+
+ elsif action in ('staff.new','staff.edit') then
+  perform portfleet_v2.native_fields(p,array['id','code','name','role','qual','expiry']);
+  if action='staff.edit' then eid:=portfleet_v2.native_text(p,'id',128);else eid:=rid;if p?'id' then raise exception 'INVALID_ID' using errcode='22023';end if;end if;
+  ref:=portfleet_v2.native_text(p,'code',128);label:=portfleet_v2.native_text(p,'name',500);kind:=portfleet_v2.native_text(p,'role',40);aid:=portfleet_v2.native_text(p,'qual',40);day:=portfleet_v2.native_date(p,'expiry');
+  if kind not in ('سائق','مشغل','فني') or aid not in ('رافعة','آلية ثقيلة','سيارة خدمة','سيارة مخصصة') then raise exception 'INVALID_STAFF' using errcode='22023';end if;
+  if exists(select 1 from portfleet_v2.staff t where t.owner_id=u and t.record_id<>eid and portfleet_v2.native_code(t.code)=portfleet_v2.native_code(ref)) then raise exception 'DUPLICATE_CODE' using errcode='22023';end if;
+  payload:=(p-'id')||jsonb_build_object('id',eid,'code',ref,'name',label);
+  if action='staff.new' then insert into portfleet_v2.staff values(u,eid,portfleet_v2.native_position(u,'staff'),payload,ref,label,day);
+  else
+   if exists(select 1 from portfleet_v2.requests t where t.owner_id=u and t.driver_id=eid and t.status in ('معتمد','منطلق') and (kind<>'سائق' or aid<>'سيارة خدمة' or day<greatest(today,t.start_at::date))) then raise exception 'ACTIVE_DRIVER_QUALIFICATION' using errcode='22023';end if;
+   update portfleet_v2.staff set code=ref,name=label,expiry=day,payload=native_apply.payload where owner_id=u and record_id=eid;if not found then raise exception 'STAFF_NOT_FOUND' using errcode='22023';end if;
+  end if;
+
+ elsif action='part.new' then
+  perform portfleet_v2.native_fields(p,array['code','name','compat','min','cost']);
+  ref:=portfleet_v2.native_text(p,'code',128);label:=portfleet_v2.native_text(p,'name',500);kind:=portfleet_v2.native_text(p,'compat',40);q:=portfleet_v2.native_number(p,'min');cost:=portfleet_v2.native_number(p,'cost');
+  if kind not in ('رافعة','آلية ثقيلة','سيارة خدمة','سيارة مخصصة') or exists(select 1 from portfleet_v2.parts t where t.owner_id=u and portfleet_v2.native_code(t.code)=portfleet_v2.native_code(ref)) then raise exception 'INVALID_PART_OR_DUPLICATE_CODE' using errcode='22023';end if;
+  insert into portfleet_v2.parts values(u,rid,portfleet_v2.native_position(u,'parts'),p||jsonb_build_object('id',rid,'code',ref,'qty',0),ref,label,0,q,cost);
+
+ elsif action='plan.new' then
+  perform portfleet_v2.native_fields(p,array['asset','title','interval','last','due']);
+  aid:=portfleet_v2.native_text(p,'asset',128);ref:=portfleet_v2.native_text(p,'title',500);interval_n:=portfleet_v2.native_number(p,'interval',true);m:=portfleet_v2.native_number(p,'last');
+  select * into a from portfleet_v2.assets where owner_id=u and record_id=aid;
+  if not found or m>a.meter then raise exception 'INVALID_PLAN_METER' using errcode='22023';end if;
+  day:=null;if coalesce(p->>'due','')<>'' then day:=portfleet_v2.native_date(p,'due');end if;
+  insert into portfleet_v2.plans values(u,rid,portfleet_v2.native_position(u,'plans'),p||jsonb_build_object('id',rid),aid,interval_n,m,day);
+
+ elsif action='work.new' then
+  perform portfleet_v2.native_fields(p,array['asset','date','kind','fault','plan']);
+  aid:=portfleet_v2.native_text(p,'asset',128);day:=portfleet_v2.native_date(p,'date');kind:=portfleet_v2.native_text(p,'kind',40);ref:=portfleet_v2.native_text(p,'fault',500);
+  pid:=nullif(p->>'plan','');if day>today or kind not in ('إصلاحية','وقائية') then raise exception 'INVALID_WORK' using errcode='22023';end if;
+  if pid is not null and (kind<>'وقائية' or not exists(select 1 from portfleet_v2.plans t where t.owner_id=u and t.record_id=pid and t.asset_id=aid)) then raise exception 'INVALID_WORK_PLAN' using errcode='22023';end if;
+  if not exists(select 1 from portfleet_v2.assets t where t.owner_id=u and t.record_id=aid) or exists(select 1 from portfleet_v2.requests t where t.owner_id=u and t.asset_id=aid and t.status='منطلق') or exists(select 1 from portfleet_v2.work t where t.owner_id=u and t.asset_id=aid and t.status<>'مغلق') then raise exception 'WORK_CONFLICT' using errcode='22023';end if;
+  insert into portfleet_v2.work values(u,rid,portfleet_v2.native_position(u,'work'),p||jsonb_build_object('id',rid,'status','بلاغ','cost',0,'plan',coalesce(pid,'')),aid,pid,day,'بلاغ',0);
+  update portfleet_v2.assets set status='صيانة',safe='لا',payload=assets.payload||jsonb_build_object('status','صيانة','safe','لا') where owner_id=u and record_id=aid;
+
+ elsif action='work.advance' then
+  perform portfleet_v2.native_fields(p,array['id','note','cost','passed']);
+  wid:=portfleet_v2.native_text(p,'id',128);ref:=portfleet_v2.native_text(p,'note',500);
+  select * into job from portfleet_v2.work where owner_id=u and record_id=wid;
+  if not found or job.status='مغلق' then raise exception 'INVALID_WORK_STATE' using errcode='22023';end if;
+  label:=case job.status when 'بلاغ' then 'تشخيص' when 'تشخيص' then 'معتمد' when 'معتمد' then 'قيد الإصلاح' when 'قيد الإصلاح' then 'بانتظار الفحص' when 'بانتظار الفحص' then 'مغلق' end;
+  cost:=job.cost;if label='بانتظار الفحص' then cost:=portfleet_v2.native_number(p,'cost');elsif p?'cost' then raise exception 'INVALID_COST_STAGE' using errcode='22023';end if;
+  if label='مغلق' then
+   if p->>'passed' is distinct from 'نعم' then raise exception 'INSPECTION_REQUIRED' using errcode='22023';end if;
+   select * into strict a from portfleet_v2.assets where owner_id=u and record_id=job.asset_id;
+   update portfleet_v2.assets set status='جاهزة',safe='نعم',payload=assets.payload||jsonb_build_object('status','جاهزة','safe','نعم') where owner_id=u and record_id=a.record_id;
+   if job.plan_id is not null then update portfleet_v2.plans set last_meter=a.meter,payload=jsonb_set(plans.payload,'{last}',to_jsonb(a.meter)) where owner_id=u and record_id=job.plan_id;end if;
+  elsif p?'passed' then raise exception 'INVALID_INSPECTION_STAGE' using errcode='22023';end if;
+  payload:=job.payload||jsonb_build_object('status',label,'cost',cost,'history',coalesce(job.payload->'history','[]')||jsonb_build_array(jsonb_build_object('status',label,'note',ref,'date',clock_timestamp())));
+  if label='مغلق' then payload:=payload||jsonb_build_object('closedAt',clock_timestamp());end if;
+  update portfleet_v2.work set status=label,cost=native_apply.cost,payload=native_apply.payload where owner_id=u and record_id=wid;
+
+ elsif action='part.replace' then
+  perform portfleet_v2.native_fields(p,array['asset','part','qty','ref']);
+  aid:=portfleet_v2.native_text(p,'asset',128);pid:=portfleet_v2.native_text(p,'part',128);q:=portfleet_v2.native_number(p,'qty',true);ref:=portfleet_v2.native_text(p,'ref',500);
+  select * into a from portfleet_v2.assets where owner_id=u and record_id=aid;if not found then raise exception 'ASSET_NOT_FOUND' using errcode='22023';end if;
+  select * into pt from portfleet_v2.parts where owner_id=u and record_id=pid;
+  if not found or pt.qty<q or pt.payload->>'compat' is distinct from a.kind then raise exception 'INVALID_REPLACEMENT' using errcode='22023';end if;
+  wid:=rid||':work';payload:=jsonb_build_object('id',wid,'asset',aid,'date',today,'fault','تبديل قطعة مسجل','kind','إصلاحية','status','مغلق','cost',0,'closedAt',clock_timestamp(),'recordOnly',true);
+  insert into portfleet_v2.work values(u,wid,portfleet_v2.native_position(u,'work'),payload,aid,null,today,'مغلق',0);
+  payload:=jsonb_build_object('id',rid,'part',pid,'kind','صرف','qty',q,'work',wid,'ref',ref,'cost',pt.unit_cost,'date',today,'replacement',true);
+  insert into portfleet_v2.moves values(u,rid,portfleet_v2.native_position(u,'moves'),payload,pid,wid,today,'صرف',q,pt.unit_cost);
+  update portfleet_v2.parts set qty=pt.qty-q,payload=jsonb_set(parts.payload,'{qty}',to_jsonb(pt.qty-q)) where owner_id=u and record_id=pid;
+
+ elsif action='record.delete' then
+  perform portfleet_v2.native_fields(p,array['section','id','reason']);
+  kind:=portfleet_v2.native_text(p,'section',30);aid:=portfleet_v2.native_text(p,'id',128);ref:=portfleet_v2.native_text(p,'reason',500);
+  if kind not in ('assets','staff','parts','plans','work','requests','assignments','cranes','fuel','moves','oils') then raise exception 'INVALID_SECTION' using errcode='22023';end if;
+  execute format('select payload from portfleet_v2.%I where owner_id=$1 and record_id=$2',kind) into payload using u,aid;
+  if payload is null then raise exception 'RECORD_NOT_FOUND' using errcode='22023';end if;
+  if kind='requests' and payload->>'status'='منطلق' or kind='work' and payload->>'status'<>'مغلق' or kind='parts' and (payload->>'qty')::numeric<>0 then raise exception 'DELETE_BLOCKED' using errcode='22023';end if;
+  if kind='fuel' and exists(with daily as(select movement_date d,sum(case when f.kind='استلام' then f.qty else -f.qty end) q from portfleet_v2.fuel f where f.owner_id=u and f.record_id<>aid group by movement_date),running as(select sum(daily.q) over(order by d) balance from daily) select 1 from running where balance<0) then raise exception 'FUEL_REVERSAL_NEGATIVE' using errcode='22023';end if;
+  if kind='moves' then
+   select * into strict pt from portfleet_v2.parts where owner_id=u and record_id=payload->>'part';
+   newqty:=pt.qty+case when payload->>'kind'='صرف' then (payload->>'qty')::numeric else -(payload->>'qty')::numeric end;
+   if newqty<0 then raise exception 'STOCK_REVERSAL_NEGATIVE' using errcode='22023';end if;
+   update portfleet_v2.parts set qty=newqty,payload=jsonb_set(parts.payload,'{qty}',to_jsonb(newqty)) where owner_id=u and record_id=pt.record_id;
+  end if;
+  begin execute format('delete from portfleet_v2.%I where owner_id=$1 and record_id=$2',kind) using u,aid;
+  exception when foreign_key_violation then raise exception 'RECORD_LINKED' using errcode='22023';end;
+  insert into portfleet_v2.native_deleted(owner_id,operation_id,section,record_id,prior_payload,reason) values(u,op,kind,aid,payload,ref);
  else raise exception 'UNSUPPORTED_COMMAND' using errcode='22023';
  end if;
  update portfleet_v2.native_workspace set revision=w.revision+1 where owner_id=u;
